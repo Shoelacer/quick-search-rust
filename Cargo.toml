@@ -4,4 +4,5 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-tokio = { version = "1.52.3", features = ["full"] }
+rayon = "1.10"       # Parallel iteration
+ignore = "0.4"       # Fast directory walking

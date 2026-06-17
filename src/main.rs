@@ -1,40 +1,61 @@
-use std::{
-    os::windows::fs::MetadataExt,
-    path::{self, Path},
-};
+use ignore::Walk;
+use rayon::prelude::*;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-use tokio::fs;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().collect();
 
-#[tokio::main]
-async fn main() {
-    search_dir("./", 0, &mut 0).await;
+    if args.len() < 2 {
+        println!("Insufficient amount of arguments");
+    } else {
+        if &args[1] == "find" {
+            if (args.len() == 2) {
+                println!("Please include a search query");
+            } else {
+                find_query(&args[2])?;
+            }
+        }
+        if &args[1] == "ls" {}
+    }
+
+    Ok(())
 }
 
-async fn search_dir(path: impl AsRef<Path>, level: u32, file_count: &mut u32) {
-    let path = path.as_ref();
-    let mut dir = fs::read_dir(path).await.unwrap();
+fn find_query(query: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = "../../";
+    let files: Vec<PathBuf> = Walk::new(dir)
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().map_or(false, |ft| ft.is_file()))
+        .map(|e| e.path().to_path_buf())
+        .collect();
 
-    while let Ok(Some(entry)) = dir.next_entry().await {
-        for _ in 0..level {
-            print!("\t");
+    println!("Searching {} files for {query}...", files.len());
+
+    let results: Vec<(PathBuf, Vec<(usize, String)>)> = files
+        .par_iter()
+        .filter_map(|path| {
+            let content = fs::read_to_string(path).ok()?;
+            let found: Vec<(usize, String)> = content
+                .lines()
+                .enumerate()
+                .filter(|(_, line)| line.contains(query))
+                .map(|(i, line)| (i + 1, line.to_string()))
+                .collect();
+
+            if found.len() > 0 {
+                Some((path.clone(), found))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    for (path, matches) in results {
+        println!("{}:", path.display());
+        for (line_num, line) in matches {
+            println!("{line_num}: {}", line.trim());
         }
-        print!("{}\t", entry.file_name().into_string().unwrap());
-
-        let mdata = entry.metadata().await.unwrap();
-        let is_folder = mdata.is_dir();
-
-        match is_folder {
-            true => {
-                println!("Folder");
-                Box::pin(search_dir(entry.path(), level + 1, file_count)).await;
-            }
-            false => {
-                *file_count = *file_count + 1;
-                println!("File");
-            }
-        };
     }
-    if level == 0 {
-        println!("File Count: {}", file_count);
-    }
+    Ok(())
 }
